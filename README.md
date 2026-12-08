@@ -45,6 +45,7 @@ are not accepted for flight hours. There is no metadata update route yet.
 | GET | `/aircraft` | 200 with an array ordered by tail number; `[]` when empty |
 | DELETE | `/aircraft/{tail_number}` | 204 with no response body |
 | POST | `/aircraft/{tail_id}/issue` | 201 with the created issue |
+| GET | `/aircraft/{tail_id}/issue` | 200 with that aircraft’s issues ordered by UUID |
 | GET | `/health` | 200 with `{"status":"ok"}` |
 
 Example creation:
@@ -98,8 +99,23 @@ identifier in the body. Missing aircraft return 404, invalid requests return
 422, and unexpected repository errors return a sanitized 500 response.
 
 SQLite foreign keys are enabled on every connection before transactions begin.
-Deleting an aircraft also deletes its issues. Issue listing, updates, scheduling,
+Deleting an aircraft also deletes its issues. Issue updates, scheduling,
 completion, cancellation, and timestamps are deferred.
+
+## Retrieve aircraft issues
+
+`GET /aircraft/{tail_id}/issue` returns an array of issues for an aircraft,
+ordered by UUID. Each item has the same fields as the creation response.
+
+```sh
+curl http://127.0.0.1:8000/aircraft/N123AB/issue
+```
+
+Tail identifiers use the same trimming, uppercase normalization, and validation
+as issue creation. Existing aircraft with no issues return HTTP 200 with `[]`;
+missing aircraft return 404. Invalid identifiers return 422, and unexpected
+repository failures return a sanitized 500 response. All matching issues are
+returned; pagination is not included.
 
 ## Architecture
 

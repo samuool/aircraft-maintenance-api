@@ -11,6 +11,10 @@ class IssueRepository(ABC):
     def create(self, tail_number: str, request: IssueCreate) -> Issue:
         """Persist an issue with a generated UUID for an existing aircraft."""
 
+    @abstractmethod
+    def enumerate(self, tail_number: str) -> list[Issue]:
+        """Return issues ordered by UUID, or raise if the aircraft is missing."""
+
 
 class SQLiteIssueRepository(IssueRepository):
     def __init__(self, connection: sqlite3.Connection) -> None:
@@ -34,3 +38,18 @@ class SQLiteIssueRepository(IssueRepository):
         except sqlite3.Error as exc:
             raise RepositoryError("Could not create issue") from exc
         return issue
+
+    def enumerate(self, tail_number: str) -> list[Issue]:
+        try:
+            aircraft = self.connection.execute(
+                "SELECT 1 FROM aircraft WHERE tail_number = ?", (tail_number,)
+            ).fetchone()
+            if aircraft is None:
+                raise AircraftNotFound
+            rows = self.connection.execute(
+                "SELECT id, tail_number, title, description, estimated_cost, estimated_manhours "
+                "FROM issues WHERE tail_number = ? ORDER BY id", (tail_number,)
+            ).fetchall()
+        except sqlite3.Error as exc:
+            raise RepositoryError("Could not enumerate issues") from exc
+        return [Issue.model_validate(dict(row)) for row in rows]

@@ -137,26 +137,31 @@ def test_cascade_deletion(aircraft_client, application):
 
 
 class FailingIssueRepository(IssueRepository):
+    def enumerate(self, tail_number):
+        raise RepositoryError("secret SQL and database path")
+
     def create(self, tail_number, request):
         raise RepositoryError("secret SQL and database path")
 
 
-def test_repository_failure(aircraft_client, application, caplog):
+@pytest.mark.parametrize("method", ["POST", "GET"])
+def test_repository_failure(aircraft_client, application, caplog, method):
     application.dependency_overrides[get_issue_repository] = FailingIssueRepository
-    response = aircraft_client.post(URL, json=PAYLOAD)
+    response = aircraft_client.request(method, URL, **({"json": PAYLOAD} if method == "POST" else {}))
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
     assert "persistence failed" in caplog.text
 
 
-def test_sqlite_failure(aircraft_client, application):
+@pytest.mark.parametrize("method", ["POST", "GET"])
+def test_sqlite_failure(aircraft_client, application, method):
     def closed_connection():
         with open_connection(application.state.database_path) as connection:
             pass
         yield connection
 
     application.dependency_overrides[get_connection] = closed_connection
-    response = aircraft_client.post(URL, json=PAYLOAD)
+    response = aircraft_client.request(method, URL, **({"json": PAYLOAD} if method == "POST" else {}))
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
 
@@ -224,9 +229,61 @@ def test_issue_persistence_and_existing_database_upgrade(tmp_path):
     for _ in range(2):
         with TestClient(create_app(path)) as client:
             assert client.get("/aircraft").json()[0]["tail_number"] == "N123AB"
+            assert client.get(URL).json() == [issue]
             with open_connection(path) as connection:
                 rows = connection.execute("SELECT * FROM issues").fetchall()
                 assert [dict(row) for row in rows] == [issue]
                 assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
                 indexes = connection.execute("PRAGMA index_list(issues)").fetchall()
                 assert "idx_issues_tail_number" in {row["name"] for row in indexes}
+
+
+def test_enumerate_empty_issues(aircraft_client):
+    response = aircraft_client.get(URL)
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_enumerate_issues_filters_aircraft_and_orders_by_uuid(aircraft_client, monkeypatch):
+    assert aircraft_client.post("/aircraft", json={**AIRCRAFT, "tail_number": "N999ZZ"}).status_code == 201
+    assert aircraft_client.post("/aircraft/N999ZZ/issue", json=PAYLOAD).status_code == 201
+    # Insert UUIDs in reverse order so the ordering assertion cannot pass by chance.
+    ids = iter([
+        UUID("ffffffff-ffff-4fff-bfff-ffffffffffff"),
+        UUID("00000000-0000-4000-8000-000000000000"),
+    ])
+    with monkeypatch.context() as patch:
+        patch.setattr("app.issues.repository.uuid4", lambda: next(ids))
+        created = []
+        for title in ["Hydraulic leak", "Replace actuator"]:
+            response = aircraft_client.post(URL, json={**PAYLOAD, "title": title})
+            assert response.status_code == 201
+            created.append(response.json())
+    response = aircraft_client.get(URL)
+    assert response.status_code == 200
+    assert response.json() == sorted(created, key=lambda issue: issue["id"])
+    assert aircraft_client.get(URL).json() == response.json()
+
+
+def test_enumerate_issues_normalizes_tail_number(aircraft_client):
+    created = aircraft_client.post(URL, json=PAYLOAD).json()
+    response = aircraft_client.get("/aircraft/%20n123ab%20/issue")
+    assert response.status_code == 200
+    assert response.json() == [created]
+
+
+def test_enumerate_issues_missing_aircraft(client):
+    response = client.get(URL)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Aircraft not found"}
+
+
+@pytest.mark.parametrize("tail_id", ["N_123", "A" * 21, "N%20123"])
+def test_enumerate_issues_invalid_identifier(client, tail_id):
+    assert client.get(f"/aircraft/{tail_id}/issue").status_code == 422
+
+
+def test_enumerate_issues_after_aircraft_deletion(aircraft_client):
+    assert aircraft_client.post(URL, json=PAYLOAD).status_code == 201
+    assert aircraft_client.delete("/aircraft/N123AB").status_code == 204
+    assert aircraft_client.get(URL).status_code == 404

@@ -8,3 +8,6 @@ class IssueService:
 
     def create(self, tail_number: str, request: IssueCreate) -> Issue:
         return self.repository.create(tail_number, request)
+
+    def enumerate(self, tail_number: str) -> list[Issue]:
+        return self.repository.enumerate(tail_number)
