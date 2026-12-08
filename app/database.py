@@ -35,7 +35,9 @@ CREATE TABLE IF NOT EXISTS aircraft (
 """
 
 
-ISSUES_SCHEMA = """
+SEVERITY_COLUMN = "TEXT NOT NULL DEFAULT 'medium' CHECK (severity IN ('low', 'medium', 'high'))"
+
+ISSUES_SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS issues (
     id TEXT PRIMARY KEY NOT NULL,
     tail_number TEXT NOT NULL REFERENCES aircraft(tail_number) ON DELETE CASCADE,
@@ -48,7 +50,8 @@ CREATE TABLE IF NOT EXISTS issues (
                AND estimated_cost >= 0 AND estimated_cost <= 1.7976931348623157e308),
     estimated_manhours REAL NOT NULL
         CHECK (typeof(estimated_manhours) IN ('integer', 'real')
-               AND estimated_manhours >= 0 AND estimated_manhours <= 1.7976931348623157e308)
+               AND estimated_manhours >= 0 AND estimated_manhours <= 1.7976931348623157e308),
+    severity {SEVERITY_COLUMN}
 )
 """
 
@@ -82,6 +85,11 @@ def initialize_database(path: Path) -> None:
                 # Identifiers and definitions come exclusively from constants above.
                 connection.execute(f"ALTER TABLE aircraft ADD COLUMN {name} {definition}")
         connection.execute(ISSUES_SCHEMA)
+        issue_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(issues)")
+        }
+        if "severity" not in issue_columns:
+            connection.execute(f"ALTER TABLE issues ADD COLUMN severity {SEVERITY_COLUMN}")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_issues_tail_number ON issues(tail_number)"
         )

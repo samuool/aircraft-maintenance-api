@@ -83,17 +83,20 @@ The healthcheck reports process health without querying external services.
 ```sh
 curl -X POST http://127.0.0.1:8000/aircraft/N123AB/issue \
   -H 'Content-Type: application/json' \
-  -d '{"title":"Hydraulic leak","description":"Inspect left landing gear actuator.","estimated_cost":1250.5,"estimated_manhours":3.5}'
+  -d '{"title":"Hydraulic leak","description":"Inspect left landing gear actuator.","estimated_cost":1250.5,"estimated_manhours":3.5,"severity":"high"}'
 ```
 
-All four body fields are required and cannot be null. Titles are trimmed and
+All five body fields are required and cannot be null. Titles are trimmed and
 must contain 1–200 characters; descriptions are trimmed and must contain
 1–5,000 characters. Estimates must be finite, nonnegative JSON numbers;
 fractional values and zero are allowed. Numeric strings and booleans are rejected.
-Cost uses floating point precision with no currency field.
+Cost uses floating point precision with no currency field. `severity` must be
+exactly `low`, `medium`, or `high`; it is required on creation. Startup adds
+severity to legacy issue tables, assigning existing issues `medium` without
+changing their other fields. Repeated startup preserves stored severity values.
 
 The 201 response includes `id` (a generated UUIDv4 string), `tail_number`,
-`title`, `description`, `estimated_cost`, and `estimated_manhours`. IDs are
+`title`, `description`, `estimated_cost`, `estimated_manhours`, and `severity`. IDs are
 generated immediately before insertion; clients cannot supply an ID or aircraft
 identifier in the body. Missing aircraft return 404, invalid requests return
 422, and unexpected repository errors return a sanitized 500 response.

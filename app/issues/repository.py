@@ -26,10 +26,10 @@ class SQLiteIssueRepository(IssueRepository):
             with self.connection:
                 self.connection.execute(
                     "INSERT INTO issues "
-                    "(id, tail_number, title, description, estimated_cost, estimated_manhours) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    "(id, tail_number, title, description, estimated_cost, estimated_manhours, severity) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (str(issue.id), issue.tail_number, issue.title, issue.description,
-                     issue.estimated_cost, issue.estimated_manhours),
+                     issue.estimated_cost, issue.estimated_manhours, issue.severity),
                 )
         except sqlite3.IntegrityError as exc:
             if exc.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
@@ -47,7 +47,7 @@ class SQLiteIssueRepository(IssueRepository):
             if aircraft is None:
                 raise AircraftNotFound
             rows = self.connection.execute(
-                "SELECT id, tail_number, title, description, estimated_cost, estimated_manhours "
+                "SELECT id, tail_number, title, description, estimated_cost, estimated_manhours, severity "
                 "FROM issues WHERE tail_number = ? ORDER BY id", (tail_number,)
             ).fetchall()
         except sqlite3.Error as exc:

@@ -17,6 +17,7 @@ PAYLOAD = {
     "description": "Fluid leak at the left landing gear actuator.",
     "estimated_cost": 1250.5,
     "estimated_manhours": 3.5,
+    "severity": "high",
 }
 URL = "/aircraft/N123AB/issue"
 
@@ -184,7 +185,8 @@ def test_foreign_keys_on_every_connection(client, application):
             assert connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
             with pytest.raises(sqlite3.IntegrityError):
                 connection.execute(
-                    "INSERT INTO issues VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO issues (id, tail_number, title, description, estimated_cost, estimated_manhours) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
                     (str(uuid4()), "MISSING", "Leak", "Inspect leak", 10, 1),
                 )
 
@@ -192,6 +194,7 @@ def test_foreign_keys_on_every_connection(client, application):
 @pytest.mark.parametrize("field,value", [
     ("id", None), ("tail_number", None), ("title", None), ("description", None),
     ("estimated_cost", None), ("estimated_manhours", None),
+    ("severity", None), ("severity", "urgent"), ("severity", "HIGH"),
     ("title", ""), ("title", "A" * 201),
     ("description", ""), ("description", "A" * 5001),
     ("estimated_cost", -1), ("estimated_cost", float("inf")),
@@ -202,10 +205,10 @@ def test_database_constraints(aircraft_client, application, field, value):
     with open_connection(application.state.database_path) as connection:
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute(
-                "INSERT INTO issues (id, tail_number, title, description, estimated_cost, estimated_manhours) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO issues (id, tail_number, title, description, estimated_cost, estimated_manhours, severity) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 tuple(issue[key] for key in (
-                    "id", "tail_number", "title", "description", "estimated_cost", "estimated_manhours"
+                    "id", "tail_number", "title", "description", "estimated_cost", "estimated_manhours", "severity"
                 )),
             )
 
@@ -287,3 +290,60 @@ def test_enumerate_issues_after_aircraft_deletion(aircraft_client):
     assert aircraft_client.post(URL, json=PAYLOAD).status_code == 201
     assert aircraft_client.delete("/aircraft/N123AB").status_code == 204
     assert aircraft_client.get(URL).status_code == 404
+
+
+@pytest.mark.parametrize("severity", ["low", "medium", "high"])
+def test_issue_severity_round_trip(aircraft_client, severity):
+    response = aircraft_client.post(URL, json={**PAYLOAD, "severity": severity})
+    assert response.status_code == 201
+    assert response.json()["severity"] == severity
+    assert aircraft_client.get(URL).json() == [response.json()]
+
+
+@pytest.mark.parametrize("severity", ["", "urgent", "LOW", " medium ", 1, True, [], {}])
+def test_invalid_issue_severity(aircraft_client, severity):
+    response = aircraft_client.post(URL, json={**PAYLOAD, "severity": severity})
+    assert response.status_code == 422
+    assert aircraft_client.get(URL).json() == []
+
+
+def test_migrate_existing_issue_severity(tmp_path):
+    path = tmp_path / "legacy-issues.db"
+    issue_id = str(uuid4())
+    with sqlite3.connect(path) as connection:
+        connection.execute("""CREATE TABLE aircraft (
+            tail_number TEXT PRIMARY KEY NOT NULL,
+            model_number TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )""")
+        connection.execute(
+            "INSERT INTO aircraft VALUES (?, ?, ?)",
+            ("N123AB", "B737", "2026-01-01T00:00:00Z"),
+        )
+        connection.execute("""CREATE TABLE issues (
+            id TEXT PRIMARY KEY NOT NULL,
+            tail_number TEXT NOT NULL REFERENCES aircraft(tail_number) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL,
+            estimated_cost REAL NOT NULL,
+            estimated_manhours REAL NOT NULL
+        )""")
+        connection.execute(
+            "INSERT INTO issues VALUES (?, ?, ?, ?, ?, ?)",
+            (issue_id, "N123AB", PAYLOAD["title"], PAYLOAD["description"],
+             PAYLOAD["estimated_cost"], PAYLOAD["estimated_manhours"]),
+        )
+    expected = {**PAYLOAD, "id": issue_id, "tail_number": "N123AB", "severity": "medium"}
+    for _ in range(2):
+        with TestClient(create_app(path)) as client:
+            response = client.get(URL)
+            assert response.status_code == 200
+            assert response.json() == [expected]
+            with open_connection(path) as connection:
+                with pytest.raises(sqlite3.IntegrityError):
+                    connection.execute("UPDATE issues SET severity = 'urgent'")
+    with TestClient(create_app(path)) as client:
+        assert client.post(URL, json={**PAYLOAD, "severity": "low"}).status_code == 201
+        assert client.delete("/aircraft/N123AB").status_code == 204
+        with open_connection(path) as connection:
+            assert connection.execute("SELECT count(*) FROM issues").fetchone()[0] == 0

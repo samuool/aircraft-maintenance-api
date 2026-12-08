@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -21,6 +21,7 @@ class IssueCreate(BaseModel):
     description: Description
     estimated_cost: Estimate
     estimated_manhours: Estimate
+    severity: Literal["low", "medium", "high"]
 
 
 class Issue(IssueCreate):
