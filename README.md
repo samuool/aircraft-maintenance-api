@@ -1,0 +1,90 @@
+# Aircraft Maintenance API
+
+FastAPI backend for tracking aircraft and their maintenance issues, using Python
+3.14.10, Pydantic validation, and persistent SQLite storage.
+
+## Setup and run
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run:
+
+```sh
+uv sync --locked
+uv run uvicorn app.main:app --reload
+```
+
+uv installs the pinned Python version when needed. The server listens at
+`http://127.0.0.1:8000` by default.
+
+Set `AIRCRAFT_DATABASE_PATH` to choose a database file; the default is
+`./data/aircraft.db`, relative to the working directory. Startup creates its
+parent directory and the aircraft table if missing. Data survives restarts.
+No database is opened when importing the application.
+
+## Aircraft API
+
+Aircraft have a caller-supplied `tail_number` primary key, a `model_number`, and
+a server-generated UTC `created_at` timestamp. There is no separate UUID or
+integer ID. Tail numbers are trimmed and uppercased and must contain 1–20 ASCII
+letters, digits, or hyphens. Model numbers are trimmed and must contain 1–10
+characters. Different aircraft may share a model number.
+
+| Method | Endpoint | Result |
+| --- | --- | --- |
+| POST | `/aircraft` | 201 with the created aircraft |
+| GET | `/aircraft` | 200 with an array ordered by tail number; `[]` when empty |
+| DELETE | `/aircraft/{tail_number}` | 204 with no response body |
+| GET | `/health` | 200 with `{"status":"ok"}` |
+
+Example creation:
+
+```sh
+curl -X POST http://127.0.0.1:8000/aircraft \
+  -H 'Content-Type: application/json' \
+  -d '{"tail_number":"N123AB","model_number":"B737"}'
+```
+
+```json
+{"tail_number":"N123AB","model_number":"B737","created_at":"2026-12-07T12:00:00Z"}
+```
+
+Creation accepts only `tail_number` and `model_number`. Invalid requests return
+422. Duplicate normalized tail numbers return 409; deleting a missing aircraft
+returns 404. Unexpected repository failures return a generic 500 response and
+are logged server-side. Deletion is permanent. Tail numbers are immutable in
+this iteration; registration changes need a future identity/update design.
+Enumeration currently returns all aircraft without pagination.
+
+- Swagger UI: <http://127.0.0.1:8000/docs>
+- ReDoc: <http://127.0.0.1:8000/redoc>
+- OpenAPI schema: <http://127.0.0.1:8000/openapi.json>
+
+The healthcheck reports process health without querying external services.
+
+## Architecture
+
+Controllers validate HTTP input and delegate to `AircraftService`, whose
+constructor takes an abstract `AircraftRepository`. `SQLiteAircraftRepository`
+implements creation, enumeration, and deletion with parameterized SQL and
+transactional writes. FastAPI providers inject the repository and its
+request-scoped SQLite connection. The service generates timestamps, reports
+missing aircraft, and propagates repository exceptions to API error handlers.
+
+## Tests
+
+```sh
+uv sync --locked
+uv run pytest
+```
+
+pytest and HTTPX are development dependencies. Route tests override database
+connections with temporary SQLite databases and exercise the real service and
+repository. Failure tests override the repository. Persistence checks reuse a
+temporary database across application lifespans. Tests never use the default
+application database.
+
+## Future metadata
+
+Useful fields include manufacturer, manufacturer serial number, manufacture
+date, operator, total flight hours, and flight cycles. Serial numbers would
+help preserve aircraft identity when registrations change. These fields,
+maintenance issue workflows, authentication, and schema migrations are deferred.
