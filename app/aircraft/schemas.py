@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 
 def normalize_tail_number(value: object) -> object:
@@ -17,15 +17,24 @@ ModelNumber = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10)
 ]
 
+Manufacturer = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+]
+FlightHours = Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
+
 
 class AircraftCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     tail_number: TailNumber
     model_number: ModelNumber
+    manufacturer: Manufacturer | None = None
+    flight_hours: FlightHours | None = None
 
 
 class Aircraft(BaseModel):
     tail_number: TailNumber
     model_number: ModelNumber
+    manufacturer: Manufacturer | None = None
+    flight_hours: FlightHours | None = None
     created_at: datetime

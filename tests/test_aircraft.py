@@ -21,7 +21,11 @@ def test_create_aircraft(client, application):
 
     assert response.status_code == 201
     aircraft = response.json()
-    assert aircraft.keys() == {"tail_number", "model_number", "created_at"}
+    assert aircraft.keys() == {
+        "tail_number", "model_number", "created_at", "manufacturer", "flight_hours"
+    }
+    assert aircraft["manufacturer"] is None
+    assert aircraft["flight_hours"] is None
     assert aircraft["tail_number"] == PAYLOAD["tail_number"]
     assert aircraft["model_number"] == PAYLOAD["model_number"]
     created_at = datetime.fromisoformat(aircraft["created_at"])
@@ -190,7 +194,7 @@ def test_database_constraints(application, client, tail_number, model_number):
     with open_connection(application.state.database_path) as connection:
         with pytest.raises(sqlite3.IntegrityError):
             connection.execute(
-                "INSERT INTO aircraft VALUES (?, ?, ?)",
+                "INSERT INTO aircraft (tail_number, model_number, created_at) VALUES (?, ?, ?)",
                 (tail_number, model_number, "2026-01-01T00:00:00+00:00"),
             )
 

@@ -27,10 +27,12 @@ class SQLiteAircraftRepository(AircraftRepository):
         try:
             with self.connection:
                 self.connection.execute(
-                    "INSERT INTO aircraft (tail_number, model_number, created_at) "
-                    "VALUES (?, ?, ?)",
+                    "INSERT INTO aircraft "
+                    "(tail_number, model_number, created_at, manufacturer, flight_hours) "
+                    "VALUES (?, ?, ?, ?, ?)",
                     (aircraft.tail_number, aircraft.model_number,
-                     aircraft.created_at.isoformat()),
+                     aircraft.created_at.isoformat(),
+                     aircraft.manufacturer, aircraft.flight_hours),
                 )
         except sqlite3.IntegrityError as exc:
             if exc.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY:
@@ -43,7 +45,7 @@ class SQLiteAircraftRepository(AircraftRepository):
     def enumerate(self) -> list[Aircraft]:
         try:
             rows = self.connection.execute(
-                "SELECT tail_number, model_number, created_at "
+                "SELECT tail_number, model_number, created_at, manufacturer, flight_hours "
                 "FROM aircraft ORDER BY tail_number"
             ).fetchall()
         except sqlite3.Error as exc:

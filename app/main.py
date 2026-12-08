@@ -1,10 +1,13 @@
 import logging
+import math
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -35,6 +38,14 @@ def create_app(database_path: Path | None = None) -> FastAPI:
 
     application = FastAPI(title="Aircraft Maintenance API", lifespan=lifespan)
     application.include_router(aircraft_router)
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError):
+        errors = jsonable_encoder(
+            exc.errors(),
+            custom_encoder={float: lambda value: value if math.isfinite(value) else str(value)},
+        )
+        return JSONResponse(status_code=422, content={"detail": errors})
 
     @application.exception_handler(AircraftAlreadyExists)
     async def conflict_handler(request: Request, exc: AircraftAlreadyExists):

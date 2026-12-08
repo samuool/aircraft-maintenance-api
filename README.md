@@ -17,7 +17,9 @@ uv installs the pinned Python version when needed. The server listens at
 
 Set `AIRCRAFT_DATABASE_PATH` to choose a database file; the default is
 `./data/aircraft.db`, relative to the working directory. Startup creates its
-parent directory and the aircraft table if missing. Data survives restarts.
+parent directory and the aircraft table if missing, and adds missing metadata
+columns to existing tables without changing their records. Existing aircraft
+have `null` metadata unless values were already stored. Data survives restarts.
 No database is opened when importing the application.
 
 ## Aircraft API
@@ -27,6 +29,15 @@ a server-generated UTC `created_at` timestamp. There is no separate UUID or
 integer ID. Tail numbers are trimmed and uppercased and must contain 1–20 ASCII
 letters, digits, or hyphens. Model numbers are trimmed and must contain 1–10
 characters. Different aircraft may share a model number.
+
+Optional metadata is accepted on creation and always included in responses:
+
+- `manufacturer`: a trimmed string of 1–100 characters, or `null`.
+- `flight_hours`: a finite, nonnegative JSON number representing accumulated
+  hours, including fractional hours (for example, `1234.5`), or `null`.
+
+Omitting either field stores and returns `null`. Numeric strings and booleans
+are not accepted for flight hours. There is no metadata update route yet.
 
 | Method | Endpoint | Result |
 | --- | --- | --- |
@@ -40,14 +51,15 @@ Example creation:
 ```sh
 curl -X POST http://127.0.0.1:8000/aircraft \
   -H 'Content-Type: application/json' \
-  -d '{"tail_number":"N123AB","model_number":"B737"}'
+  -d '{"tail_number":"N123AB","model_number":"B737","manufacturer":"Boeing","flight_hours":1234.5}'
 ```
 
 ```json
-{"tail_number":"N123AB","model_number":"B737","created_at":"2026-12-07T12:00:00Z"}
+{"tail_number":"N123AB","model_number":"B737","manufacturer":"Boeing","flight_hours":1234.5,"created_at":"2026-12-07T12:00:00Z"}
 ```
 
-Creation accepts only `tail_number` and `model_number`. Invalid requests return
+Creation requires `tail_number` and `model_number` and accepts optional
+`manufacturer` and `flight_hours`. Other fields are rejected. Invalid requests return
 422. Duplicate normalized tail numbers return 409; deleting a missing aircraft
 returns 404. Unexpected repository failures return a generic 500 response and
 are logged server-side. Deletion is permanent. Tail numbers are immutable in
@@ -79,12 +91,14 @@ uv run pytest
 pytest and HTTPX are development dependencies. Route tests override database
 connections with temporary SQLite databases and exercise the real service and
 repository. Failure tests override the repository. Persistence checks reuse a
-temporary database across application lifespans. Tests never use the default
+temporary database across application lifespans. Metadata tests cover validation,
+round trips, and migrations of populated legacy databases. Tests never use the default
 application database.
 
 ## Future metadata
 
-Useful fields include manufacturer, manufacturer serial number, manufacture
-date, operator, total flight hours, and flight cycles. Serial numbers would
+Further useful fields include manufacturer serial number, manufacture date,
+operator, and flight cycles. Serial numbers would
 help preserve aircraft identity when registrations change. These fields,
-maintenance issue workflows, authentication, and schema migrations are deferred.
+maintenance issue workflows, authentication, and a general migration framework
+are deferred.
