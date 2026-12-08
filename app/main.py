@@ -19,6 +19,7 @@ from app.aircraft.errors import (
 )
 from app.database import initialize_database
 from app.issues.controller import router as issue_router
+from app.issues.errors import IssueNotFound, IssueStateConflict
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,14 @@ def create_app(database_path: Path | None = None) -> FastAPI:
     @application.exception_handler(AircraftNotFound)
     async def not_found_handler(request: Request, exc: AircraftNotFound):
         return JSONResponse(status_code=404, content={"detail": "Aircraft not found"})
+
+    @application.exception_handler(IssueNotFound)
+    async def issue_not_found_handler(request: Request, exc: IssueNotFound):
+        return JSONResponse(status_code=404, content={"detail": "Issue not found"})
+
+    @application.exception_handler(IssueStateConflict)
+    async def issue_conflict_handler(request: Request, exc: IssueStateConflict):
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
 
     @application.exception_handler(RepositoryError)
     async def repository_error_handler(request: Request, exc: RepositoryError):

@@ -51,7 +51,9 @@ CREATE TABLE IF NOT EXISTS issues (
     estimated_manhours REAL NOT NULL
         CHECK (typeof(estimated_manhours) IN ('integer', 'real')
                AND estimated_manhours >= 0 AND estimated_manhours <= 1.7976931348623157e308),
-    severity {SEVERITY_COLUMN}
+    severity {SEVERITY_COLUMN},
+    scheduled TIMESTAMP,
+    completed TIMESTAMP CHECK (completed IS NULL OR scheduled IS NOT NULL)
 )
 """
 
@@ -90,6 +92,13 @@ def initialize_database(path: Path) -> None:
         }
         if "severity" not in issue_columns:
             connection.execute(f"ALTER TABLE issues ADD COLUMN severity {SEVERITY_COLUMN}")
+        if "scheduled" not in issue_columns:
+            connection.execute("ALTER TABLE issues ADD COLUMN scheduled TIMESTAMP")
+        if "completed" not in issue_columns:
+            connection.execute(
+                "ALTER TABLE issues ADD COLUMN completed TIMESTAMP "
+                "CHECK (completed IS NULL OR scheduled IS NOT NULL)"
+            )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_issues_tail_number ON issues(tail_number)"
         )

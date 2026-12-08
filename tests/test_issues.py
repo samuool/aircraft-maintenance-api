@@ -32,7 +32,8 @@ def test_create_issue(aircraft_client, application):
     response = aircraft_client.post(URL, json=PAYLOAD)
     assert response.status_code == 201
     issue = response.json()
-    assert issue == {**PAYLOAD, "tail_number": "N123AB", "id": issue["id"]}
+    assert issue == {**PAYLOAD, "tail_number": "N123AB", "id": issue["id"],
+                     "scheduled": None, "completed": None}
     assert UUID(issue["id"]).version == 4
     assert application.state.test_connection_calls == 2
     with open_connection(application.state.database_path) as connection:
@@ -138,6 +139,12 @@ def test_cascade_deletion(aircraft_client, application):
 
 
 class FailingIssueRepository(IssueRepository):
+    def schedule(self, tail_number, issue_id, scheduled):
+        raise RepositoryError("secret SQL and database path")
+
+    def complete(self, tail_number, issue_id, completed):
+        raise RepositoryError("secret SQL and database path")
+
     def enumerate(self, tail_number):
         raise RepositoryError("secret SQL and database path")
 
@@ -333,7 +340,8 @@ def test_migrate_existing_issue_severity(tmp_path):
             (issue_id, "N123AB", PAYLOAD["title"], PAYLOAD["description"],
              PAYLOAD["estimated_cost"], PAYLOAD["estimated_manhours"]),
         )
-    expected = {**PAYLOAD, "id": issue_id, "tail_number": "N123AB", "severity": "medium"}
+    expected = {**PAYLOAD, "id": issue_id, "tail_number": "N123AB", "severity": "medium",
+                "scheduled": None, "completed": None}
     for _ in range(2):
         with TestClient(create_app(path)) as client:
             response = client.get(URL)

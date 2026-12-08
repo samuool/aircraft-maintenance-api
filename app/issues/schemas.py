@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from app.aircraft.schemas import TailNumber
 
@@ -27,3 +27,17 @@ class IssueCreate(BaseModel):
 class Issue(IssueCreate):
     id: UUID
     tail_number: TailNumber
+    scheduled: AwareDatetime | None = None
+    completed: AwareDatetime | None = None
+
+
+class IssueSchedule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scheduled: AwareDatetime
+
+
+class IssueComplete(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    completed: AwareDatetime

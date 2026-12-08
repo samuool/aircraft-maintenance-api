@@ -46,6 +46,8 @@ are not accepted for flight hours. There is no metadata update route yet.
 | DELETE | `/aircraft/{tail_number}` | 204 with no response body |
 | POST | `/aircraft/{tail_id}/issue` | 201 with the created issue |
 | GET | `/aircraft/{tail_id}/issue` | 200 with that aircraft’s issues ordered by UUID |
+| PATCH | `/aircraft/{tail_id}/issue/{issue_id}/schedule` | 200 with the scheduled issue |
+| PATCH | `/aircraft/{tail_id}/issue/{issue_id}/complete` | 200 with the completed issue |
 | GET | `/health` | 200 with `{"status":"ok"}` |
 
 Example creation:
@@ -96,14 +98,15 @@ severity to legacy issue tables, assigning existing issues `medium` without
 changing their other fields. Repeated startup preserves stored severity values.
 
 The 201 response includes `id` (a generated UUIDv4 string), `tail_number`,
-`title`, `description`, `estimated_cost`, `estimated_manhours`, and `severity`. IDs are
+`title`, `description`, `estimated_cost`, `estimated_manhours`, `severity`,
+`scheduled`, and `completed`. New issues have null lifecycle timestamps. IDs are
 generated immediately before insertion; clients cannot supply an ID or aircraft
 identifier in the body. Missing aircraft return 404, invalid requests return
 422, and unexpected repository errors return a sanitized 500 response.
 
 SQLite foreign keys are enabled on every connection before transactions begin.
-Deleting an aircraft also deletes its issues. Issue updates, scheduling,
-completion, cancellation, and timestamps are deferred.
+Deleting an aircraft also deletes its issues. General issue editing and
+cancellation are deferred.
 
 ## Retrieve aircraft issues
 
@@ -119,6 +122,37 @@ as issue creation. Existing aircraft with no issues return HTTP 200 with `[]`;
 missing aircraft return 404. Invalid identifiers return 422, and unexpected
 repository failures return a sanitized 500 response. All matching issues are
 returned; pagination is not included.
+
+## Schedule and complete issues
+
+Both endpoints require the aircraft tail number and issue UUID in the path:
+
+```sh
+curl -X PATCH http://127.0.0.1:8000/aircraft/N123AB/issue/ISSUE_UUID/schedule \
+  -H 'Content-Type: application/json' \
+  -d '{"scheduled":"2026-12-08T10:00:00Z"}'
+
+curl -X PATCH http://127.0.0.1:8000/aircraft/N123AB/issue/ISSUE_UUID/complete \
+  -H 'Content-Type: application/json' \
+  -d '{"completed":"2026-12-08T15:30:00Z"}'
+```
+
+Replace `ISSUE_UUID` with the generated issue ID. Each request requires its
+named timestamp; null, missing fields, and extra fields are rejected. Supply
+a timestamp with a timezone; timestamps are normalized to UTC. Both PATCH
+endpoints return HTTP 200 with the full updated issue.
+
+An unscheduled issue cannot be completed. A scheduled issue may be rescheduled.
+Once completed, an issue cannot be scheduled or completed again. Invalid state
+transitions return 409 and leave stored values unchanged. These rules are
+checked atomically during the database update. No timestamp ordering or
+past/future restriction is imposed.
+
+Missing issues, including UUIDs belonging to another aircraft, return 404.
+Malformed identifiers or timestamps return 422; persistence failures return a
+generic 500. POST and GET issue responses include nullable `scheduled` and
+`completed` timestamps. Startup adds these nullable `TIMESTAMP` columns to
+existing databases while preserving records and previously stored timestamps.
 
 ## Architecture
 
