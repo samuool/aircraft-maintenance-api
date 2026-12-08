@@ -19,7 +19,7 @@ Set `AIRCRAFT_DATABASE_PATH` to choose a database file; the default is
 `./data/aircraft.db`, relative to the working directory. Startup creates its
 parent directory and the aircraft table if missing, and adds missing metadata
 columns to existing tables without changing their records. Existing aircraft
-have `null` metadata unless values were already stored. Data survives restarts.
+have `null` metadata unless values were already stored. Startup also creates the issues table and its aircraft index. Data survives restarts.
 No database is opened when importing the application.
 
 ## Aircraft API
@@ -44,6 +44,7 @@ are not accepted for flight hours. There is no metadata update route yet.
 | POST | `/aircraft` | 201 with the created aircraft |
 | GET | `/aircraft` | 200 with an array ordered by tail number; `[]` when empty |
 | DELETE | `/aircraft/{tail_number}` | 204 with no response body |
+| POST | `/aircraft/{tail_id}/issue` | 201 with the created issue |
 | GET | `/health` | 200 with `{"status":"ok"}` |
 
 Example creation:
@@ -62,7 +63,8 @@ Creation requires `tail_number` and `model_number` and accepts optional
 `manufacturer` and `flight_hours`. Other fields are rejected. Invalid requests return
 422. Duplicate normalized tail numbers return 409; deleting a missing aircraft
 returns 404. Unexpected repository failures return a generic 500 response and
-are logged server-side. Deletion is permanent. Tail numbers are immutable in
+are logged server-side. Deletion permanently removes the aircraft and all its
+issues through a cascading foreign key. Tail numbers are immutable in
 this iteration; registration changes need a future identity/update design.
 Enumeration currently returns all aircraft without pagination.
 
@@ -72,6 +74,33 @@ Enumeration currently returns all aircraft without pagination.
 
 The healthcheck reports process health without querying external services.
 
+## Create an issue
+
+`POST /aircraft/{tail_id}/issue` creates an issue for an existing aircraft.
+`tail_id` is the aircraft tail number and uses the same normalization rules.
+
+```sh
+curl -X POST http://127.0.0.1:8000/aircraft/N123AB/issue \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Hydraulic leak","description":"Inspect left landing gear actuator.","estimated_cost":1250.5,"estimated_manhours":3.5}'
+```
+
+All four body fields are required and cannot be null. Titles are trimmed and
+must contain 1–200 characters; descriptions are trimmed and must contain
+1–5,000 characters. Estimates must be finite, nonnegative JSON numbers;
+fractional values and zero are allowed. Numeric strings and booleans are rejected.
+Cost uses floating point precision with no currency field.
+
+The 201 response includes `id` (a generated UUIDv4 string), `tail_number`,
+`title`, `description`, `estimated_cost`, and `estimated_manhours`. IDs are
+generated immediately before insertion; clients cannot supply an ID or aircraft
+identifier in the body. Missing aircraft return 404, invalid requests return
+422, and unexpected repository errors return a sanitized 500 response.
+
+SQLite foreign keys are enabled on every connection before transactions begin.
+Deleting an aircraft also deletes its issues. Issue listing, updates, scheduling,
+completion, cancellation, and timestamps are deferred.
+
 ## Architecture
 
 Controllers validate HTTP input and delegate to `AircraftService`, whose
@@ -80,6 +109,9 @@ implements creation, enumeration, and deletion with parameterized SQL and
 transactional writes. FastAPI providers inject the repository and its
 request-scoped SQLite connection. The service generates timestamps, reports
 missing aircraft, and propagates repository exceptions to API error handlers.
+`IssueService` similarly takes an abstract `IssueRepository`;
+`SQLiteIssueRepository` generates UUIDs and inserts issues transactionally.
+Both feature services use the same connection provider and API error handlers.
 
 ## Tests
 
@@ -93,7 +125,8 @@ connections with temporary SQLite databases and exercise the real service and
 repository. Failure tests override the repository. Persistence checks reuse a
 temporary database across application lifespans. Metadata tests cover validation,
 round trips, and migrations of populated legacy databases. Tests never use the default
-application database.
+application database. Issue tests also cover UUID generation, foreign-key
+enforcement, cascades, SQLite failures, and upgrading existing aircraft databases.
 
 ## Future metadata
 

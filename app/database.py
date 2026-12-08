@@ -35,11 +35,32 @@ CREATE TABLE IF NOT EXISTS aircraft (
 """
 
 
+ISSUES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS issues (
+    id TEXT PRIMARY KEY NOT NULL,
+    tail_number TEXT NOT NULL REFERENCES aircraft(tail_number) ON DELETE CASCADE,
+    title TEXT NOT NULL
+        CHECK (length(title) BETWEEN 1 AND 200 AND title = trim(title)),
+    description TEXT NOT NULL
+        CHECK (length(description) BETWEEN 1 AND 5000 AND description = trim(description)),
+    estimated_cost REAL NOT NULL
+        CHECK (typeof(estimated_cost) IN ('integer', 'real')
+               AND estimated_cost >= 0 AND estimated_cost <= 1.7976931348623157e308),
+    estimated_manhours REAL NOT NULL
+        CHECK (typeof(estimated_manhours) IN ('integer', 'real')
+               AND estimated_manhours >= 0 AND estimated_manhours <= 1.7976931348623157e308)
+)
+"""
+
+
 @contextmanager
 def open_connection(path: Path) -> Iterator[sqlite3.Connection]:
-    connection = sqlite3.connect(path, autocommit=False, check_same_thread=False)
+    connection = sqlite3.connect(path, autocommit=True, check_same_thread=False)
     connection.row_factory = sqlite3.Row
     try:
+        # SQLite ignores this pragma inside a transaction.
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.autocommit = False
         yield connection
         connection.commit()
     except Exception:
@@ -60,3 +81,7 @@ def initialize_database(path: Path) -> None:
             if name not in columns:
                 # Identifiers and definitions come exclusively from constants above.
                 connection.execute(f"ALTER TABLE aircraft ADD COLUMN {name} {definition}")
+        connection.execute(ISSUES_SCHEMA)
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_issues_tail_number ON issues(tail_number)"
+        )

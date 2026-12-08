@@ -18,6 +18,7 @@ from app.aircraft.errors import (
     RepositoryError,
 )
 from app.database import initialize_database
+from app.issues.controller import router as issue_router
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ def create_app(database_path: Path | None = None) -> FastAPI:
 
     application = FastAPI(title="Aircraft Maintenance API", lifespan=lifespan)
     application.include_router(aircraft_router)
+    application.include_router(issue_router)
 
     @application.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError):
